@@ -1,0 +1,1373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Focus Timer</title>
+<meta name="description" content="A quiet focus timer with a task list and daily reports. Works offline and installs on your phone.">
+<meta name="theme-color" content="#F3ECDD" id="themeMeta">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Focus Timer">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+  :root {
+    --paper: #F3ECDD; --desk: #E4D9C2; --card: #FBF7EE;
+    --ink: #3B2F20; --muted: #6F604B; --line: #DCCFB6;
+    --danger: #9B2C1D; --ok: #3E7A4E;
+    --accent: #712B13; --on-accent: #FFF8EE;
+    --serif: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif", Cambria, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color-scheme: light;
+  }
+  /* lamp-light version, on while the timer is running */
+  html.dark {
+    --paper: #1C1915; --desk: #100E0B; --card: #28231D;
+    --ink: #F3ECDD; --muted: #B5A588; --line: #3B342A;
+    --danger: #F09595; --ok: #97C459;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html { background: var(--paper); transition: background-color .4s; }
+  body { margin: 0; color: var(--ink); font: 15px/1.45 var(--sans); transition: color .4s; }
+  button, input, select { font: inherit; }
+  button { touch-action: manipulation; cursor: pointer; }
+  svg { display: block; }
+  :is(button, input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* phone first: one column, menu along the bottom */
+  .book {
+    max-width: 520px; margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 24px)
+             calc(env(safe-area-inset-bottom) + 96px) calc(env(safe-area-inset-left) + 24px);
+  }
+  .page { min-width: 0; }
+  .page-timer { display: flex; flex-direction: column; padding-bottom: 34px; }
+  .page-tasks { display: flex; flex-direction: column; padding-top: 28px; border-top: 1px solid var(--line); scroll-margin-top: 12px; }
+
+  .masthead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; }
+  .brand svg { width: 26px; height: 26px; }
+  .brand .tile { fill: var(--accent); transition: fill .4s; }
+  .brand .mark { fill: none; stroke: var(--on-accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .brand .sand { fill: var(--on-accent); }
+  .date { color: var(--muted); font-size: 13px; }
+
+  .current { display: flex; align-items: center; gap: 16px; margin-top: 34px; }
+  .current-text { min-width: 0; }
+  .eyebrow { font-size: 13px; color: var(--muted); }
+  .now {
+    margin: 4px 0 0; font: 400 25px/1.25 var(--serif); overflow-wrap: anywhere; min-height: 1.25em;
+  }
+  .now.idle { font-style: italic; color: var(--muted); }
+  .byline { margin-top: 4px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+
+  /* a cloth cover with the title on it; the real cover lies on top once it has loaded */
+  .cover {
+    position: relative; flex: none; display: grid; place-items: center; overflow: hidden; aspect-ratio: 2 / 3;
+    padding: 5px; border-radius: 2px 5px 5px 2px; box-shadow: 0 1px 4px rgb(0 0 0 / .2);
+    color: #FFF8EE; font-family: var(--serif); line-height: 1.2; text-align: center; transition: filter .4s;
+  }
+  .cover span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow-wrap: anywhere; }
+  .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  html.dark .cover { filter: brightness(.88); }
+  .cover.big { width: 84px; font-size: 12px; }
+  .cover.thumb { width: 46px; font-size: 21px; }
+  .cover.mini { width: 30px; padding: 2px; font-size: 14px; border-radius: 1px 3px 3px 1px; }
+  #nowCover { display: contents; }
+  .time {
+    margin-top: 22px; font: 400 clamp(88px, 29vw, 144px)/1 var(--serif);
+    font-variant-numeric: lining-nums tabular-nums; letter-spacing: -.015em;
+  }
+  .track { margin-top: 16px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .progress { height: 100%; width: 0; background: var(--accent); }
+
+  .round {
+    align-self: flex-start; display: flex; align-items: center; gap: 12px;
+    margin: 8px 0 0 -10px; min-height: 42px; padding: 8px 10px;
+    border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 13px; text-align: left;
+  }
+  .round:hover { background: var(--card); color: var(--ink); }
+  .dots { display: flex; flex-wrap: wrap; gap: 8px; max-width: 220px; }
+  .dots i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--muted); }
+  .dots i.full { background: var(--ink); border-color: var(--ink); }
+  .dots i.now-dot { border: 2.5px solid var(--accent); }
+
+  .controls { display: flex; gap: 10px; margin-top: 18px; }
+  .main {
+    flex: 1; height: 54px; display: flex; align-items: center; justify-content: center; gap: 10px;
+    border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent);
+    font-size: 17px; font-weight: 600; transition: background-color .4s, color .4s, transform .1s;
+  }
+  .main:active { transform: scale(.985); }
+  .main svg { width: 20px; height: 20px; fill: currentColor; }
+  .skip {
+    flex: none; width: 54px; height: 54px; display: grid; place-items: center;
+    border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--ink);
+  }
+  .skip:hover { background: var(--card); }
+  .skip svg { width: 24px; height: 24px; fill: currentColor; }
+
+  .tabs { display: flex; gap: 22px; margin-top: 12px; }
+  .tab {
+    min-height: 42px; padding: 8px 0; border: 0; border-bottom: 1.5px solid transparent; border-radius: 0;
+    background: transparent; color: var(--muted); font-size: 14px;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+
+  /* menu: TickTick, Report, Settings */
+  .links {
+    position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around;
+    padding: 6px calc(env(safe-area-inset-right) + 8px) calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 8px);
+    background: var(--paper); border-top: 1px solid var(--line); transition: background-color .4s;
+  }
+  .link {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    flex: 1; min-width: 0; min-height: 48px; padding: 4px 2px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--muted); font-size: 11px;
+  }
+  .link:hover { color: var(--ink); background: var(--card); }
+  .link svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .link.on::after {
+    content: ""; position: absolute; top: 5px; left: calc(50% + 8px);
+    width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--paper);
+  }
+
+  /* tasks */
+  .tasks-head { position: relative; display: flex; align-items: center; justify-content: space-between; }
+  .tasks-head h2 { margin: 0; font: 400 28px/1.2 var(--serif); }
+  .icon-btn {
+    width: 42px; height: 42px; margin-right: -10px; display: grid; place-items: center;
+    border: 0; border-radius: 10px; background: transparent; color: var(--muted);
+  }
+  .icon-btn:hover { background: var(--card); color: var(--ink); }
+  .icon-btn svg { width: 22px; height: 22px; fill: currentColor; }
+  .menu {
+    position: absolute; right: 0; top: 46px; z-index: 5; min-width: 230px; padding: 6px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .12);
+  }
+  .menu button {
+    display: block; width: 100%; padding: 11px 12px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--ink); font-size: 14px; text-align: left;
+  }
+  .menu button:hover { background: var(--paper); }
+  .menu button.danger { color: var(--danger); }
+  #taskList { list-style: none; margin: 4px 0 0; padding: 0; }
+  .task {
+    display: flex; align-items: center; gap: 8px; min-height: 54px;
+    border-bottom: 1px solid var(--line); cursor: pointer;
+  }
+  .task .check {
+    flex: none; width: 42px; height: 46px; margin-left: -11px; display: grid; place-items: center;
+    border: 0; border-radius: 10px; background: transparent; color: var(--muted);
+  }
+  .task .check i { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--muted); }
+  .task.active .check i { border: 3px solid var(--accent); }
+  .task .check svg { display: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .task.done .check i { display: none; }
+  .task.done .check svg { display: block; }
+  .task .title { flex: 1; min-width: 0; padding: 12px 0; overflow-wrap: anywhere; }
+  .task.active .title { font-weight: 600; }
+  .task.done .title { text-decoration: line-through; color: var(--muted); }
+  .task .count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .task.has-book .title { padding: 9px 0; }
+  .task .sub { display: block; margin-top: 1px; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .task .edit {
+    flex: none; width: 38px; height: 44px; margin-right: -9px; display: grid; place-items: center;
+    border: 0; border-radius: 10px; background: transparent; color: var(--muted);
+  }
+  .task .edit:hover { background: var(--card); color: var(--ink); }
+  .task .edit svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .task-edit { margin-top: 10px; }
+  .add {
+    display: flex; align-items: center; gap: 13px; width: 100%; min-height: 54px; padding: 0;
+    border: 0; border-radius: 10px; background: transparent; color: var(--muted);
+    font: italic 400 17px var(--serif); text-align: left;
+  }
+  .add:hover { color: var(--ink); }
+  .add svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+  .tally { margin: 22px 0 0; font-size: 13px; color: var(--muted); }
+
+  /* fields and buttons */
+  input[type=search] { -webkit-appearance: none; appearance: none; }
+  input[type=text], input[type=search], input[type=number], input[type=password], select {
+    min-width: 0; width: 100%; padding: 10px 12px; font-size: 16px; color: var(--ink);
+    background: var(--paper); border: 1px solid var(--line); border-radius: 9px;
+  }
+  input::placeholder { color: var(--muted); opacity: .8; }
+  .task-form {
+    margin-top: 12px; padding: 16px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  }
+  .task-edit .task-form { margin-top: 0; }
+  .task-form input[type=text] { font: 400 19px var(--serif); }
+  .task-form input[type=number] { width: 92px; }
+  .lbl { display: block; margin: 16px 0 6px; font-size: 12px; color: var(--muted); }
+  .form-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  .form-foot .spacer { flex: 1; }
+  #ttPick .lbl { margin-top: 4px; }
+  #ttPick .pick { display: flex; gap: 8px; }
+  #ttPick select { flex: 1; }
+  .tt-refresh {
+    flex: none; width: 46px; border: 1px solid var(--line); border-radius: 9px;
+    background: var(--paper); color: var(--ink); font-size: 18px;
+  }
+  #ttNote { margin-top: 10px; }
+  #ttNote:empty { display: none; }
+  #ttNote.err { color: var(--danger); }
+  .btn {
+    min-height: 40px; padding: 8px 15px; border: 1px solid transparent; border-radius: 9px;
+    background: transparent; color: var(--muted); font-size: 14px;
+  }
+  .btn:hover { color: var(--ink); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .btn.outline { border-color: var(--line); color: var(--ink); }
+  .btn.danger { color: var(--danger); }
+  .task-form .btn.danger { padding-left: 4px; }
+
+  /* dialogs */
+  dialog {
+    width: min(92vw, 420px); max-height: 88vh; max-height: 88dvh; padding: 0; overflow: auto;
+    background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: 0 16px 48px rgb(0 0 0 / .25);
+  }
+  dialog::backdrop { background: rgb(28 22 14 / .5); }
+  .dlg-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 4px 22px;
+    position: sticky; top: 0; z-index: 1; background: var(--card);
+  }
+  .dlg-head h3 { margin: 0; font: 400 24px/1.2 var(--serif); }
+  .dlg-head .x {
+    flex: none; width: 42px; height: 42px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--muted); font-size: 24px; line-height: 1;
+  }
+  .dlg-body { padding: 8px 22px 22px; }
+  .dlg-body h4 { margin: 22px 0 8px; padding-top: 16px; border-top: 1px solid var(--line); font: italic 400 18px var(--serif); color: var(--muted); }
+  .dlg-body h4:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .grid3 label { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+  .row input[type=number] { width: 84px; }
+  .row input[type=range] { width: 120px; accent-color: var(--accent); }
+  .row input[type=color] { width: 48px; height: 34px; padding: 3px; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; cursor: pointer; }
+  input[type=checkbox] {
+    appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 42px; height: 25px; margin: 0;
+    border-radius: 13px; background: var(--line); cursor: pointer; transition: background-color .2s;
+  }
+  input[type=checkbox]::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 19px; height: 19px; border-radius: 50%;
+    background: #FFFDF8; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .2s;
+  }
+  input[type=checkbox]:checked { background: var(--accent); }
+  input[type=checkbox]:checked::after { transform: translateX(17px); }
+  .hint { margin: 6px 0 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .dlg-actions.split { justify-content: space-between; }
+  #dlgConfirm .dlg-body { padding-top: 22px; }
+  #cMsg { margin: 0; font: 400 19px/1.45 var(--serif); }
+  #dlgCount { width: min(92vw, 340px); }
+  .stepper { display: flex; gap: 10px; padding-top: 10px; }
+  .stepper input { text-align: center; }
+  .stepper .btn { flex: none; width: 48px; padding: 0; font-size: 22px; }
+
+  /* books */
+  .search { display: flex; gap: 8px; padding-top: 4px; }
+  .search input { flex: 1; }
+  .search .btn { flex: none; }
+  #bookNote { margin-top: 12px; }
+  #bookNote:empty { display: none; }
+  #bookNote.err { color: var(--danger); }
+  .results { list-style: none; margin: 8px 0 0; padding: 0; }
+  .result {
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 8px;
+    border: 0; border-radius: 10px; background: transparent; color: var(--ink); text-align: left;
+  }
+  .result:hover { background: var(--paper); }
+  .result-text { display: block; min-width: 0; }
+  .result-title { display: block; font: 400 17px/1.25 var(--serif); overflow-wrap: anywhere; }
+  .result-sub { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .book-manual { width: 100%; margin-top: 10px; overflow-wrap: anywhere; }
+  .source { margin-top: 16px; }
+
+  /* report */
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 6px 0 0; }
+  .stat { padding: 12px 6px; border-radius: 12px; background: var(--paper); text-align: center; }
+  .stat b { display: block; font: 400 27px/1.1 var(--serif); font-variant-numeric: lining-nums; }
+  .stat span { display: block; margin-top: 4px; font-size: 11px; color: var(--muted); }
+  .chart { display: flex; align-items: flex-end; gap: 8px; height: 150px; margin-top: 10px; padding: 0 2px; border-bottom: 1px solid var(--line); }
+  .chart .col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+  .chart .bar { width: 100%; max-width: 34px; min-height: 2px; border-radius: 5px 5px 0 0; background: var(--accent); }
+  .chart .bar.zero { background: var(--line); }
+  .chart .v { font-size: 12px; color: var(--muted); }
+  .chart-labels { display: flex; gap: 8px; padding: 6px 2px 0; }
+  .chart-labels span { flex: 1; text-align: center; font-size: 12px; color: var(--muted); }
+
+  /* wide screens: an open notebook, timer on the left page and tasks on the right */
+  @media (min-width: 880px) {
+    html { background: var(--desk); }
+    body { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 28px; }
+    .book {
+      width: 100%; max-width: 1080px; min-height: min(640px, calc(100vh - 56px)); min-height: min(640px, calc(100dvh - 56px));
+      margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      background: var(--paper); border: 1px solid var(--line); border-radius: 18px;
+      box-shadow: 0 12px 34px rgb(0 0 0 / .08); transition: background-color .4s, border-color .4s;
+    }
+    .page-timer { padding: 34px 48px 26px; }
+    .page-tasks { padding: 28px 48px 30px; border-top: 0; border-left: 1px solid var(--line); }
+    .current { margin-top: 48px; }
+    .now { font-size: 27px; }
+    .cover.big { width: 96px; }
+    .time { font-size: clamp(108px, 11.5vw, 150px); }
+    .controls { margin-top: auto; padding-top: 30px; }
+    .links { position: static; justify-content: flex-end; gap: 2px; padding: 0; margin: 0 -10px 30px 0; background: transparent; border-top: 0; }
+    .link { flex: none; flex-direction: row; gap: 7px; min-height: 38px; padding: 0 10px; font-size: 13px; }
+    .link svg { width: 17px; height: 17px; }
+    .link.on::after { top: 3px; left: 22px; }
+    #btnTasks { display: none; }
+    .tally { margin-top: auto; padding-top: 30px; }
+  }
+  /* a narrow right page: menu labels go under their icons so all four fit */
+  @media (min-width: 880px) and (max-width: 1023px) {
+    .link { flex-direction: column; gap: 3px; min-height: 46px; padding: 4px 8px; font-size: 11px; }
+    .link.on::after { top: 2px; left: calc(50% + 6px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="book">
+  <main class="page page-timer">
+    <header class="masthead">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect class="tile" width="24" height="24" rx="7"/>
+          <path class="mark" d="M7.5 5.5h9M7.5 18.5h9M8.6 5.5c0 3.3 1.9 4.6 3.4 6.5-1.5 1.9-3.4 3.2-3.4 6.5M15.4 5.5c0 3.3-1.9 4.6-3.4 6.5 1.5 1.9 3.4 3.2 3.4 6.5"/>
+          <path class="sand" d="M9.9 17.7c.3-1.5 1.2-2.4 2.1-3.2.9.8 1.8 1.7 2.1 3.2z"/>
+        </svg>
+        Focus Timer
+      </div>
+      <time class="date" id="date"></time>
+    </header>
+
+    <div class="current">
+      <div id="nowCover" hidden></div>
+      <div class="current-text">
+        <div class="eyebrow" id="eyebrow">Right now</div>
+        <div class="now idle" id="msg">One thing at a time.</div>
+        <div class="byline" id="byline" hidden></div>
+      </div>
+    </div>
+    <div class="time" id="time">25:00</div>
+    <div class="track"><div class="progress" id="progress"></div></div>
+    <button class="round" id="round" type="button" title="Change the session number">
+      <span class="dots" id="dots" aria-hidden="true"></span>
+      <span id="roundLabel">Session 1</span>
+    </button>
+
+    <div class="controls">
+      <button class="main" id="btnMain" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="mainIcon" d="M8 5l11 7-11 7V5z"/></svg>
+        <span id="mainLabel">Begin</span>
+      </button>
+      <button class="skip" id="btnSkip" type="button" aria-label="End early" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l10 7-10 7V5zm11 0h3v14h-3V5z"/></svg>
+      </button>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-mode="pomodoro" type="button">Focus</button>
+      <button class="tab" role="tab" data-mode="short" type="button">Short break</button>
+      <button class="tab" role="tab" data-mode="long" type="button">Long break</button>
+    </div>
+  </main>
+
+  <section class="page page-tasks" id="tasks">
+    <nav class="links" aria-label="Menu">
+      <button class="link" id="btnTasks" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/></svg>
+        <span>Tasks</span>
+      </button>
+      <button class="link" id="btnTick" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span>TickTick</span>
+      </button>
+      <button class="link" id="btnBooks" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v13M12 7C10 5.5 7 5 3 5v13c4 0 7 .5 9 2 2-1.5 5-2 9-2V5c-4 0-7 .5-9 2z"/></svg>
+        <span>Books</span>
+      </button>
+      <button class="link" id="btnReport" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V11M12 20V4M18 20v-6"/></svg>
+        <span>Report</span>
+      </button>
+      <button class="link" id="btnSettings" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+
+    <div class="tasks-head">
+      <h2>Today</h2>
+      <button class="icon-btn" id="btnMenu" type="button" aria-label="Task options">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+      </button>
+      <div class="menu" id="menu" hidden>
+        <button type="button" data-act="clear-done">Tidy away finished tasks</button>
+        <button type="button" data-act="reset-round">Count sessions from 1 again</button>
+        <button type="button" data-act="clear-all" class="danger">Erase all tasks</button>
+      </div>
+    </div>
+    <ul id="taskList"></ul>
+    <div id="formSlot">
+      <form class="task-form" id="taskForm" autocomplete="off" hidden>
+        <input type="text" id="fTitle" maxlength="120" placeholder="What's the plan?" required aria-label="Task name">
+        <div id="estField">
+          <label class="lbl" for="fEst">Sessions it needs</label>
+          <input type="number" id="fEst" min="1" max="99" value="1" inputmode="numeric">
+        </div>
+        <div class="form-foot">
+          <button type="button" class="btn danger" id="fDelete">Delete</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="fCancel">Cancel</button>
+          <button type="submit" class="btn primary">Save</button>
+        </div>
+      </form>
+    </div>
+    <button class="add" id="btnAdd" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      Write down a task
+    </button>
+    <p class="tally" id="tally"></p>
+  </section>
+</div>
+
+<!-- Settings -->
+<dialog id="dlgSettings">
+  <div class="dlg-head"><h3>Settings</h3><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <div class="dlg-body">
+    <h4>How long, in minutes</h4>
+    <div class="grid3">
+      <label>Focus<input type="number" data-s="pomodoro" min="1" max="180" inputmode="numeric"></label>
+      <label>Short break<input type="number" data-s="short" min="1" max="60" inputmode="numeric"></label>
+      <label>Long break<input type="number" data-s="long" min="1" max="120" inputmode="numeric"></label>
+    </div>
+    <label class="row"><span>Start breaks by themselves</span><input type="checkbox" data-s="autoBreaks"></label>
+    <label class="row"><span>Start focus by itself</span><input type="checkbox" data-s="autoFocus"></label>
+    <label class="row"><span>Sessions before a long break</span><input type="number" data-s="longInterval" min="1" max="12" inputmode="numeric"></label>
+
+    <h4>When time's up</h4>
+    <label class="row"><span>Play a sound</span><input type="checkbox" data-s="sound"></label>
+    <div class="row"><span>Volume</span><span style="display:flex;align-items:center;gap:10px"><input type="range" data-s="volume" min="0" max="100" step="5" aria-label="Volume"><button class="btn outline" type="button" id="btnTest">Try it</button></span></div>
+    <label class="row"><span>Send a notification</span><input type="checkbox" data-s="notify"></label>
+    <label class="row"><span>Keep the screen awake</span><input type="checkbox" data-s="wakeLock"></label>
+    <p class="hint">Phones pause web pages in the background, so the alarm can be late if you switch apps. It's most reliable with the timer open and the screen awake.</p>
+
+    <h4>Ink colors</h4>
+    <label class="row"><span>Focus</span><input type="color" data-s="ink.pomodoro"></label>
+    <label class="row"><span>Short break</span><input type="color" data-s="ink.short"></label>
+    <label class="row"><span>Long break</span><input type="color" data-s="ink.long"></label>
+
+    <h4>Put it on your phone</h4>
+    <p class="hint">iPhone: open this page in Safari, tap Share, then Add to Home Screen. Android: open the browser menu and tap Install app (or Add to Home screen). It opens full-screen and works offline.</p>
+    <div class="dlg-actions" id="installRow" hidden><button class="btn primary" type="button" id="btnInstall">Install app</button></div>
+  </div>
+</dialog>
+
+<!-- TickTick -->
+<dialog id="dlgTick">
+  <div class="dlg-head"><h3>TickTick</h3><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <div class="dlg-body">
+    <div id="ttSetup">
+      <p class="hint">Put today's tasks from your TickTick account on your list. In TickTick, go to Settings, then Account, then API Keys (it may be called API Token), create a key and paste it below. It is saved on this device only and is sent nowhere except TickTick. Don't share it with anyone.</p>
+      <input type="password" id="ttToken" placeholder="Paste your TickTick key" autocomplete="off" spellcheck="false" aria-label="TickTick key" style="margin-top:12px">
+      <div class="dlg-actions"><button class="btn primary" type="button" id="ttSave">Connect</button></div>
+    </div>
+    <div id="ttPick" hidden>
+      <label class="lbl" for="fTick">Today's tasks</label>
+      <div class="pick">
+        <select id="fTick"><option value="">Pick a task…</option></select>
+        <button type="button" class="tt-refresh" id="ttRefresh" aria-label="Reload TickTick tasks">↻</button>
+      </div>
+    </div>
+    <p class="hint" id="ttNote" aria-live="polite"></p>
+    <div class="dlg-actions" id="ttFoot" hidden><button class="btn danger" type="button" id="ttRemove">Disconnect</button></div>
+  </div>
+</dialog>
+
+<!-- Books -->
+<dialog id="dlgBooks">
+  <div class="dlg-head"><h3>Books</h3><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <div class="dlg-body">
+    <form class="search" id="bookForm" role="search">
+      <input type="search" id="bookQuery" placeholder="Title or author" aria-label="Search by title or author" enterkeyhint="search" autocomplete="off" maxlength="120">
+      <button class="btn primary" type="submit">Search</button>
+    </form>
+    <p class="hint" id="bookNote" aria-live="polite"></p>
+    <ul class="results" id="bookResults"></ul>
+    <button class="btn outline book-manual" type="button" id="bookManual" hidden></button>
+    <p class="hint source">Book search and covers come from Open Library.</p>
+  </div>
+</dialog>
+
+<!-- Report -->
+<dialog id="dlgReport">
+  <div class="dlg-head"><h3>Report</h3><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <div class="dlg-body">
+    <div class="stats" id="stats"></div>
+    <h4>The last 7 days</h4>
+    <div class="chart" id="chart"></div>
+    <div class="chart-labels" id="chartLabels"></div>
+    <div class="dlg-actions"><button class="btn danger" type="button" id="btnResetHistory">Erase history</button></div>
+  </div>
+</dialog>
+
+<!-- Session number -->
+<dialog id="dlgCount">
+  <div class="dlg-head"><h3>Which session are you on?</h3><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <form class="dlg-body" id="countForm" method="dialog" novalidate>
+    <div class="stepper">
+      <button class="btn outline" type="button" data-step="-1" aria-label="One less">−</button>
+      <input type="number" id="countInput" min="1" max="999" inputmode="numeric" aria-label="Session number">
+      <button class="btn outline" type="button" data-step="1" aria-label="One more">+</button>
+    </div>
+    <div class="dlg-actions split">
+      <button class="btn" type="button" id="countClear">Back to 1</button>
+      <button class="btn primary" type="submit" id="countSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Confirm -->
+<dialog id="dlgConfirm">
+  <form method="dialog" class="dlg-body">
+    <p id="cMsg"></p>
+    <div class="dlg-actions">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" value="ok" id="cOk">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- helpers ---------- */
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const pad = n => String(n).padStart(2, '0');
+  const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
+  const fmtMinutes = m => m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+
+  // 'pomodoro' is the stored id of the focus mode; saved data depends on it
+  const MODES = ['pomodoro', 'short', 'long'];
+  const COPY = {
+    pomodoro: { name: 'Focus',       eyebrow: 'Right now',   line: 'One thing at a time.' },
+    short:    { name: 'Short break', eyebrow: 'Short break', line: 'Put the pen down for a bit.' },
+    long:     { name: 'Long break',  eyebrow: 'Long break',  line: 'Go stretch your legs.' },
+  };
+  const KEY = 'focus-timer:v1';
+
+  /* storage that survives being blocked (private mode / sandboxed frames) */
+  const mem = {};
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return mem[k] ?? null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { mem[k] = v; } },
+  };
+
+  /* ---------- state ---------- */
+  const defaults = () => ({
+    settings: {
+      pomodoro: 25, short: 5, long: 30, longInterval: 4,
+      autoBreaks: false, autoFocus: false,
+      sound: true, volume: 60, notify: true, wakeLock: true,
+      ink: { pomodoro: '#712b13', short: '#2f5d50', long: '#2c4a6e' },
+    },
+    mode: 'pomodoro',
+    running: false,
+    endAt: null,       // epoch ms when the running timer finishes
+    remaining: null,   // ms left while paused (null = untouched, show full duration)
+    round: 1,
+    day: null,         // 'YYYY-MM-DD' the timer state belongs to; a paused timer resets on a later day
+    tasks: [],         // { id, title, est, done, completed, book?: { key, author, cover } }; books have est 0
+    activeId: null,
+    taskId: null,      // task the current session counts towards; stays put if it's ticked off mid-session
+    history: {},       // 'YYYY-MM-DD' -> { pomos, minutes }
+  });
+
+  function load() {
+    const d = defaults();
+    try {
+      const s = JSON.parse(store.get(KEY));
+      if (s && typeof s === 'object') {
+        Object.assign(d, s, {
+          settings: { ...d.settings, ...s.settings, ink: { ...d.settings.ink, ...(s.settings && s.settings.ink) } },
+        });
+      }
+    } catch { /* ignore corrupt data */ }
+    if (!MODES.includes(d.mode)) d.mode = 'pomodoro';
+    if (!Array.isArray(d.tasks)) d.tasks = [];
+    if (!d.history || typeof d.history !== 'object') d.history = {};
+    if (!(d.round >= 1)) d.round = 1;
+    // data saved before `day` existed: it's from today only if something was finished today
+    if (!d.day && d.history[dayKey()]) d.day = dayKey();
+    return d;
+  }
+  const S = load();
+  const save = () => store.set(KEY, JSON.stringify(S));
+
+  const durMs = (m = S.mode) => Math.max(1, Number(S.settings[m]) || 1) * 60000;
+  const isActive = () => S.running || S.remaining != null;
+  const leftMs = () => S.running ? S.endAt - Date.now() : (S.remaining ?? durMs());
+  const activeTask = () => S.tasks.find(t => t.id === S.activeId && !t.completed) || null;
+  // the session number under the timer: during a break it's the session just finished
+  const shownRound = () => S.mode === 'pomodoro' ? S.round : Math.max(1, S.round - 1);
+
+  /* ---------- elements ---------- */
+  const el = {
+    time: $('#time'), tabs: $$('.tab'), main: $('#btnMain'), mainLabel: $('#mainLabel'), mainIcon: $('#mainIcon'),
+    skip: $('#btnSkip'), round: $('#round'), dots: $('#dots'), roundLabel: $('#roundLabel'),
+    eyebrow: $('#eyebrow'), msg: $('#msg'), byline: $('#byline'), nowCover: $('#nowCover'),
+    progress: $('#progress'), date: $('#date'), tally: $('#tally'),
+    list: $('#taskList'), add: $('#btnAdd'), form: $('#taskForm'), slot: $('#formSlot'),
+    fTitle: $('#fTitle'), fEst: $('#fEst'), fDelete: $('#fDelete'), fCancel: $('#fCancel'),
+    menuBtn: $('#btnMenu'), menu: $('#menu'),
+    dlgSettings: $('#dlgSettings'), dlgReport: $('#dlgReport'), dlgConfirm: $('#dlgConfirm'),
+    cMsg: $('#cMsg'), cOk: $('#cOk'),
+  };
+  const themeMeta = $('#themeMeta');
+
+  /* ---------- sound / notifications / wake lock ---------- */
+  let actx = null;
+  function unlockAudio() {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const b = actx.createBuffer(1, 1, 22050), src = actx.createBufferSource();
+      src.buffer = b; src.connect(actx.destination); src.start(0); // silent blip unlocks iOS
+    } catch { /* no audio available */ }
+  }
+  function chime() {
+    if (!actx || !S.settings.sound) return;
+    const vol = clamp(S.settings.volume, 0, 100) / 100;
+    if (!vol) return;
+    // two soft bell strikes
+    const t0 = actx.currentTime + 0.03;
+    [[659.25, 0], [987.77, 0.04], [523.25, 0.85], [783.99, 0.89]].forEach(([f, at]) => {
+      const t = t0 + at, osc = actx.createOscillator(), g = actx.createGain();
+      osc.type = 'sine'; osc.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.4 * vol, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+      osc.connect(g).connect(actx.destination);
+      osc.start(t); osc.stop(t + 1.85);
+    });
+  }
+  function askNotifyPermission() {
+    try {
+      if (S.settings.notify && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+    } catch { /* ignore */ }
+  }
+  async function notify(title, body) {
+    try {
+      if (!S.settings.notify || !('Notification' in window) || Notification.permission !== 'granted') return;
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+      const opts = { body, icon: 'icons/icon-192.png', tag: 'focus-timer', renotify: true, vibrate: [200, 100, 200] };
+      if (reg) reg.showNotification(title, opts); else new Notification(title, opts);
+    } catch { /* ignore */ }
+  }
+  let wl = null;
+  async function syncWake() {
+    try {
+      const want = S.running && S.settings.wakeLock && document.visibilityState === 'visible';
+      if (want && !wl && 'wakeLock' in navigator) {
+        wl = await navigator.wakeLock.request('screen');
+        wl.addEventListener('release', () => { wl = null; });
+      } else if (!want && wl) {
+        const w = wl; wl = null; await w.release();
+      }
+    } catch { /* not allowed */ }
+  }
+
+  /* ---------- timer logic ---------- */
+  function start() {
+    unlockAudio();
+    askNotifyPermission();
+    if (S.remaining == null || !S.taskId) S.taskId = (activeTask() || {}).id || null;
+    S.endAt = Date.now() + (S.remaining ?? durMs());
+    S.remaining = null;
+    S.running = true; S.day = dayKey();
+    save(); syncWake(); render();
+  }
+  function pause() {
+    S.remaining = Math.max(0, S.endAt - Date.now());
+    S.running = false; S.endAt = null; S.day = dayKey();
+    save(); syncWake(); render();
+  }
+  function setMode(m) {
+    S.mode = m; S.running = false; S.endAt = null; S.remaining = null; S.taskId = null; S.day = dayKey();
+    save(); syncWake(); render();
+  }
+  function startFresh() {
+    S.mode = 'pomodoro'; S.running = false; S.endAt = null; S.remaining = null; S.taskId = null;
+    S.round = 1; S.day = dayKey();
+    save(); syncWake(); render();
+  }
+  function nextModeFrom(m) {
+    return m === 'pomodoro' ? (S.round % S.settings.longInterval === 0 ? 'long' : 'short') : 'pomodoro';
+  }
+  function complete(early = false) {   // early: finished with the skip button
+    const finished = S.mode;
+    const next = nextModeFrom(finished);
+    // not always today: it may have ended while the page was closed
+    const endDay = dayKey(new Date(early ? Date.now() : S.endAt));
+    if (finished === 'pomodoro') {
+      const h = S.history[endDay] = S.history[endDay] || { pomos: 0, minutes: 0 };
+      h.pomos += 1;
+      h.minutes += early ? Math.round(clamp(durMs() - leftMs(), 0, durMs()) / 60000) : (Number(S.settings.pomodoro) || 0);
+      const t = S.tasks.find(x => x.id === S.taskId) || activeTask(); if (t) t.done += 1;
+      S.round += 1;
+    }
+    if (endDay < dayKey()) { startFresh(); return; }   // ended on an earlier day: count it there, no alarm
+    S.day = dayKey();
+    if (!early) {
+      chime();
+      try { navigator.vibrate && navigator.vibrate([250, 120, 250]); } catch { /* ignore */ }
+      if (finished === 'pomodoro') notify('Session done', next === 'long' ? "That's a full set. Take a long break." : 'Nice work. Take a short break.');
+      else notify("Break's over", "Pick it up again when you're ready.");
+    }
+    S.mode = next; S.remaining = null; S.endAt = null; S.running = false; S.taskId = null;
+    if (next === 'pomodoro' ? S.settings.autoFocus : S.settings.autoBreaks) {
+      S.endAt = Date.now() + durMs(); S.running = true;
+      S.taskId = (activeTask() || {}).id || null;
+    }
+    save(); syncWake(); render();
+  }
+  function tick() {
+    if (!S.running) { if (S.day !== dayKey()) startFresh(); return; }
+    if (S.endAt - Date.now() <= 0) complete(); else renderTime();
+  }
+
+  /* ---------- confirm dialog (window.confirm is blocked in some frames) ---------- */
+  function ask(message, okText = 'OK') {
+    return new Promise(resolve => {
+      el.cMsg.textContent = message; el.cOk.textContent = okText;
+      el.dlgConfirm.returnValue = '';
+      el.dlgConfirm.addEventListener('close', () => resolve(el.dlgConfirm.returnValue === 'ok'), { once: true });
+      el.dlgConfirm.showModal();
+    });
+  }
+
+  /* ---------- rendering ---------- */
+  // The chosen ink color as-is on paper, and a lighter shade of it under lamp light.
+  function inkFor(hex, dark) {
+    let [r, g, b] = [1, 3, 5].map(i => (parseInt(String(hex).slice(i, i + 2), 16) || 0) / 255);
+    if (dark) {
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+      const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+      let h = 0;
+      if (d) h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      const l2 = Math.max(l, .7), c = (1 - Math.abs(2 * l2 - 1)) * s, x = c * (1 - Math.abs(h % 2 - 1)), m = l2 - c / 2;
+      [r, g, b] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(h) % 6].map(v => v + m);
+    }
+    const lin = v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    const lum = .2126 * lin(r) + .7152 * lin(g) + .0722 * lin(b);
+    return {
+      accent: `rgb(${[r, g, b].map(v => Math.round(clamp(v, 0, 1) * 255)).join(', ')})`,
+      on: 1.05 / (lum + .05) >= (lum + .05) / .066 ? '#FFF8EE' : '#2B2114',
+    };
+  }
+
+  let shownDay = null;
+  function renderDay() {
+    shownDay = dayKey();
+    el.date.textContent = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+    el.date.dateTime = shownDay;
+    const h = S.history[shownDay];
+    el.tally.textContent = h && h.pomos
+      ? `${h.pomos} session${h.pomos === 1 ? '' : 's'} today, ${fmtMinutes(h.minutes)} focused`
+      : 'No sessions yet today';
+  }
+  // one dot per session in the set that ends with a long break
+  function renderDots() {
+    const n = clamp(Number(S.settings.longInterval) || 4, 1, 12), finished = S.round - 1;
+    let full = finished % n, current = -1;
+    if (S.mode === 'pomodoro') current = full;
+    else if (finished > 0 && full === 0) full = n;   // the break right after a full set
+    el.dots.replaceChildren(...Array.from({ length: n }, (_, i) => {
+      const dot = document.createElement('i');
+      if (i < full) dot.className = 'full'; else if (i === current) dot.className = 'now-dot';
+      return dot;
+    }));
+    el.roundLabel.textContent = 'Session ' + shownRound();
+  }
+  function renderTime() {
+    if (shownDay !== dayKey()) renderDay();
+    const left = leftMs(), t = fmt(left);
+    el.time.textContent = t;
+    const frac = isActive() ? clamp(1 - left / durMs(), 0, 1) : 0;
+    el.progress.style.width = (frac * 100).toFixed(2) + '%';
+    document.title = isActive() ? `${t} · ${COPY[S.mode].name}` : 'Focus Timer';
+  }
+  function render() {
+    const root = document.documentElement, { accent, on } = inkFor(S.settings.ink[S.mode], S.running);
+    root.style.setProperty('--accent', accent);
+    root.style.setProperty('--on-accent', on);
+    root.classList.toggle('dark', S.running);
+    themeMeta.setAttribute('content', S.running ? '#1C1915' : '#F3ECDD');
+    el.tabs.forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === S.mode)));
+    el.mainLabel.textContent = S.running ? 'Pause' : S.remaining != null ? 'Resume' : 'Begin';
+    el.mainIcon.setAttribute('d', S.running ? 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z' : 'M8 5l11 7-11 7V5z');
+    el.skip.hidden = !S.running;
+    const task = S.mode === 'pomodoro' ? activeTask() : null, book = task && task.book;
+    el.eyebrow.textContent = book ? 'Now reading' : COPY[S.mode].eyebrow;
+    el.msg.textContent = task ? task.title : COPY[S.mode].line;
+    el.msg.classList.toggle('idle', !task);
+    el.byline.hidden = !(book && book.author);
+    el.byline.textContent = book ? book.author : '';
+    renderNowCover(task);
+    renderDots();
+    renderDay();
+    renderTime();
+    renderTasks();
+  }
+
+  /* ---------- tasks ---------- */
+  let editing = null; // null | 'new' | task id
+  const checkHtml = '<i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const editHtml = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
+
+  function renderTasks() {
+    el.slot.append(el.form);              // park the form so replaceChildren() doesn't drop it
+    el.list.replaceChildren();
+    for (const t of S.tasks) {
+      const li = document.createElement('li');
+      if (editing === t.id) {
+        li.className = 'task-edit';
+        li.append(el.form);
+      } else {
+        li.className = 'task' + (t.id === S.activeId && !t.completed ? ' active' : '') + (t.completed ? ' done' : '') + (t.book ? ' has-book' : '');
+        li.dataset.id = t.id;
+        const check = document.createElement('button');
+        check.type = 'button'; check.className = 'check'; check.dataset.act = 'toggle';
+        check.setAttribute('aria-label', t.completed ? 'Mark as not done' : 'Mark as done');
+        check.innerHTML = checkHtml;
+        const title = document.createElement('span'); title.className = 'title'; title.textContent = t.title;
+        li.append(check);
+        if (t.book) {
+          const sub = document.createElement('span'); sub.className = 'sub';
+          sub.textContent = [t.book.author, t.done ? `${t.done} session${t.done === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+          if (sub.textContent) title.append(sub);
+          li.append(makeCover(t.book, t.title, 'mini'), title);
+        } else {
+          const count = document.createElement('span'); count.className = 'count'; count.textContent = `${t.done}/${t.est}`;
+          li.append(title, count);
+        }
+        const edit = document.createElement('button');
+        edit.type = 'button'; edit.className = 'edit'; edit.dataset.act = 'edit'; edit.innerHTML = editHtml;
+        edit.setAttribute('aria-label', 'Edit task');
+        li.append(edit);
+      }
+      el.list.append(li);
+    }
+    el.form.hidden = editing === null;
+    el.add.hidden = editing === 'new';
+  }
+  function openForm(id) {
+    const t = S.tasks.find(x => x.id === id);
+    editing = id;
+    el.fTitle.value = t ? t.title : '';
+    el.fEst.value = t && t.est ? t.est : 1;
+    $('#estField').hidden = !!(t && t.book);    // a book takes as long as it takes
+    el.fDelete.hidden = !t;
+    renderTasks();
+    el.fTitle.focus();
+  }
+  function closeForm() { editing = null; renderTasks(); }
+
+  el.add.addEventListener('click', () => openForm('new'));
+  el.fCancel.addEventListener('click', closeForm);
+  el.fDelete.addEventListener('click', () => {
+    S.tasks = S.tasks.filter(t => t.id !== editing);
+    if (S.activeId === editing) S.activeId = (S.tasks.find(t => !t.completed) || {}).id || null;
+    editing = null; save(); render();
+  });
+  el.form.addEventListener('submit', e => {
+    e.preventDefault();
+    const title = el.fTitle.value.trim();
+    if (!title) return;
+    const est = clamp(parseInt(el.fEst.value, 10) || 1, 1, 99);
+    if (editing === 'new') {
+      const t = { id: uid(), title, est, done: 0, completed: false };
+      S.tasks.push(t);
+      if (!activeTask()) S.activeId = t.id;
+    } else {
+      const t = S.tasks.find(x => x.id === editing);
+      if (t) { t.title = title; if (!t.book) t.est = est; }
+    }
+    editing = null; save(); render();
+  });
+  el.list.addEventListener('click', e => {
+    const li = e.target.closest('li.task');
+    if (!li) return;
+    const t = S.tasks.find(x => x.id === li.dataset.id);
+    if (!t) return;
+    const act = e.target.closest('[data-act]');
+    if (act && act.dataset.act === 'toggle') {
+      t.completed = !t.completed;
+      if (t.completed && S.activeId === t.id) S.activeId = (S.tasks.find(x => !x.completed) || {}).id || null;
+      else if (!t.completed && !activeTask()) S.activeId = t.id;
+    } else if (act && act.dataset.act === 'edit') {
+      openForm(t.id); return;
+    } else if (!t.completed) {
+      S.activeId = S.taskId = t.id;
+    }
+    save(); render();
+  });
+
+  /* session number: tap the dots under the timer to change it */
+  const countDlg = $('#dlgCount'), countInput = $('#countInput');
+  let countOpenedAt = 1;
+  const countValue = () => clamp(parseInt(countInput.value, 10) || countOpenedAt, 1, 999);
+  el.round.addEventListener('click', () => {
+    countInput.value = countOpenedAt = shownRound();
+    countDlg.showModal();
+  });
+  $$('[data-step]', countDlg).forEach(b => b.addEventListener('click', () => {
+    countInput.value = clamp(countValue() + Number(b.dataset.step), 1, 999);
+  }));
+  $('#countClear').addEventListener('click', () => { S.round = 1; save(); render(); countDlg.close(); });
+  $('#countForm').addEventListener('submit', () => {
+    const n = countValue();
+    if (n === countOpenedAt) return;
+    S.round = S.mode === 'pomodoro' ? n : n + 1;
+    save(); render();
+  });
+
+  /* task menu */
+  el.menuBtn.addEventListener('click', e => { e.stopPropagation(); el.menu.hidden = !el.menu.hidden; });
+  document.addEventListener('click', e => { if (!el.menu.hidden && !e.target.closest('#menu')) el.menu.hidden = true; });
+  el.menu.addEventListener('click', async e => {
+    const act = e.target.closest('[data-act]');
+    if (!act) return;
+    el.menu.hidden = true;
+    if (act.dataset.act === 'clear-done') {
+      S.tasks = S.tasks.filter(t => !t.completed);
+    } else if (act.dataset.act === 'clear-all') {
+      if (!S.tasks.length || !(await ask("Erase every task on the list? You can't undo this.", 'Erase all'))) return;
+      S.tasks = []; S.activeId = null;
+    } else if (act.dataset.act === 'reset-round') {
+      S.round = 1;
+    }
+    editing = null; save(); render();
+  });
+
+  /* ---------- main controls ---------- */
+  el.main.addEventListener('click', () => S.running ? pause() : start());
+  el.skip.addEventListener('click', async () => {
+    const mode = S.mode, end = S.endAt, focus = mode === 'pomodoro';
+    const ok = await ask(focus ? "End this session now? It still counts, with the minutes you've focused so far."
+                               : 'End this break now?', focus ? 'End session' : 'End break');
+    if (!ok || !S.running || S.mode !== mode || S.endAt !== end) return;   // the timer ended while the question was open
+    if (focus) complete(true); else setMode('pomodoro');
+  });
+  el.tabs.forEach(b => b.addEventListener('click', async () => {
+    const m = b.dataset.mode;
+    if (m === S.mode) return;
+    if (isActive() && !(await ask("This timer isn't finished. Leave it and switch?", 'Switch'))) return;
+    setMode(m);
+  }));
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); S.running ? pause() : start(); }
+  });
+
+  /* ---------- dialogs ---------- */
+  $$('dialog').forEach(d => d.addEventListener('click', e => {
+    if (e.target === d || e.target.closest('[data-close]')) d.close();
+  }));
+  $('#btnTasks').addEventListener('click', () => $('#tasks').scrollIntoView({ behavior: 'smooth' }));
+
+  /* settings */
+  const getPath = (o, p) => p.split('.').reduce((a, k) => a[k], o);
+  const setPath = (o, p, v) => { const ks = p.split('.'), last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
+  function syncSettingsForm() {
+    $$('[data-s]', el.dlgSettings).forEach(i => {
+      const v = getPath(S.settings, i.dataset.s);
+      if (i.type === 'checkbox') i.checked = !!v; else i.value = v;
+    });
+  }
+  $$('[data-s]', el.dlgSettings).forEach(i => {
+    const handler = ev => {
+      const key = i.dataset.s;
+      let v;
+      if (i.type === 'checkbox') v = i.checked;
+      else if (i.type === 'number' || i.type === 'range') {
+        const n = Number(i.value);
+        if (i.value === '' || !Number.isFinite(n)) { if (ev.type === 'change') i.value = getPath(S.settings, key); return; }
+        v = clamp(Math.round(n), Number(i.min), Number(i.max));
+        if (ev.type === 'change') i.value = v;
+      } else v = i.value;
+      setPath(S.settings, key, v);
+      if (key === 'notify' && v) askNotifyPermission();
+      if (key === 'wakeLock') syncWake();
+      save(); render();
+    };
+    i.addEventListener('input', handler);
+    i.addEventListener('change', handler);
+  });
+  $('#btnSettings').addEventListener('click', () => { syncSettingsForm(); el.dlgSettings.showModal(); });
+  $('#btnTest').addEventListener('click', () => { unlockAudio(); chime(); });
+
+  /* install prompt (Chrome / Android) */
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installRow').hidden = false; });
+  window.addEventListener('appinstalled', () => { installEvt = null; $('#installRow').hidden = true; });
+  $('#btnInstall').addEventListener('click', async () => {
+    if (!installEvt) return;
+    installEvt.prompt(); await installEvt.userChoice.catch(() => {});
+    installEvt = null; $('#installRow').hidden = true;
+  });
+
+  /* report */
+  function renderReport() {
+    const today = S.history[dayKey()] || { pomos: 0, minutes: 0 };
+    const all = Object.values(S.history).reduce((a, h) => ({ pomos: a.pomos + h.pomos, minutes: a.minutes + h.minutes }), { pomos: 0, minutes: 0 });
+    const stat = (v, label) => `<div class="stat"><b>${v}</b><span>${label}</span></div>`;
+    $('#stats').innerHTML = stat(today.pomos, 'sessions today') + stat(fmtMinutes(today.minutes), 'focused today') + stat(all.pomos, `all time · ${fmtMinutes(all.minutes)}`);
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(); d.setDate(d.getDate() - i);
+      days.push({ label: d.toLocaleDateString(undefined, { weekday: 'short' }), n: (S.history[dayKey(d)] || {}).pomos || 0 });
+    }
+    const max = Math.max(1, ...days.map(d => d.n));
+    $('#chart').innerHTML = days.map(d =>
+      `<div class="col"><span class="v">${d.n || ''}</span><div class="bar${d.n ? '' : ' zero'}" style="height:${d.n ? Math.max(6, d.n / max * 112) : 2}px"></div></div>`).join('');
+    $('#chartLabels').innerHTML = days.map(d => `<span>${d.label}</span>`).join('');
+  }
+  $('#btnReport').addEventListener('click', () => { renderReport(); el.dlgReport.showModal(); });
+  $('#btnResetHistory').addEventListener('click', async () => {
+    if (await ask("Erase your whole focus history? You can't undo this.", 'Erase')) { S.history = {}; save(); renderReport(); renderDay(); }
+  });
+
+  /* ---------- adding from TickTick or Books ---------- */
+  function putOnList(t, dialog) {
+    t.completed = false;
+    // a focus session already under way keeps its task; otherwise this is what you're doing now
+    if (!(S.mode === 'pomodoro' && isActive() && activeTask())) S.activeId = S.taskId = t.id;
+    editing = null;
+    save(); render();
+    dialog.close();
+  }
+
+  /* ---------- TickTick (optional) ---------- */
+  // Reads your unfinished tasks straight from TickTick's API with a personal key you paste in.
+  // The key lives only in this browser's storage and is only ever sent to api.ticktick.com.
+  const TT_KEY = 'focus-timer:ticktick-token';
+  const TT_API = 'https://api.ticktick.com/open/v1';
+  let ttToken = (store.get(TT_KEY) || '').trim();
+  let ttCache = null;   // { at, groups: [{ id, name, tasks: [{ id, title }] }] }
+  const tt = {
+    dlg: $('#dlgTick'), setup: $('#ttSetup'), pick: $('#ttPick'), foot: $('#ttFoot'),
+    select: $('#fTick'), refresh: $('#ttRefresh'), note: $('#ttNote'),
+    input: $('#ttToken'), save: $('#ttSave'), remove: $('#ttRemove'),
+  };
+
+  async function ttGet(path) {
+    const res = await fetch(TT_API + path, { headers: { Authorization: 'Bearer ' + ttToken } });
+    if (res.status === 401 || res.status === 403) { const e = new Error('auth'); e.code = 'auth'; throw e; }
+    if (!res.ok) throw new Error('http ' + res.status);
+    return res.json();
+  }
+  // TickTick dates look like "2026-12-15T03:00:00+0000" (Safari needs a colon in the offset).
+  // Returns that moment as a local "YYYY-MM-DD", or in the task's own time zone for all-day tasks.
+  function ttDay(iso, tz) {
+    const d = new Date(String(iso).replace(/([+-]\d\d)(\d\d)$/, '$1:$2'));
+    if (isNaN(d)) return null;
+    const fmt = zone => {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
+      const get = k => parts.find(p => p.type === k).value;
+      return `${get('year')}-${get('month')}-${get('day')}`;
+    };
+    try { return fmt(tz || undefined); } catch { return fmt(undefined); }
+  }
+  // "Today" = due today, or a start-to-due range that includes today. Overdue and undated tasks are left out.
+  function ttIsToday(t) {
+    const today = dayKey();
+    const zone = t.isAllDay ? t.timeZone : undefined;
+    const due = t.dueDate ? ttDay(t.dueDate, zone) : null;
+    const start = t.startDate ? ttDay(t.startDate, zone) : null;
+    if (due && start) return start <= today && today <= due;
+    return (due || start) === today;
+  }
+  async function ttLoad() {
+    const projects = await ttGet('/project');
+    const lists = [{ id: 'inbox', name: 'Inbox' }, ...projects.filter(p => !p.closed && p.kind !== 'NOTE')];
+    const groups = await Promise.all(lists.map(async p => {
+      try {
+        const d = await ttGet('/project/' + encodeURIComponent(p.id) + '/data');
+        const tasks = (d.tasks || []).filter(t => t.title && t.status !== 2 && ttIsToday(t)).map(t => ({ id: t.id, title: t.title }));
+        return { id: p.id, name: p.name, tasks };
+      } catch (e) {
+        if (e.code === 'auth') throw e;
+        return null;   // e.g. the Inbox may not be available through this API: skip it quietly
+      }
+    }));
+    ttCache = { at: Date.now(), groups: groups.filter(g => g && g.tasks.length) };
+    return ttCache;
+  }
+  function ttSay(text, isError = false) {
+    tt.note.classList.toggle('err', isError);
+    tt.note.textContent = text;
+  }
+  function ttRenderOptions() {
+    tt.select.replaceChildren(new Option('Pick a task…', ''));
+    if (!ttCache) return;
+    const listed = new Set(S.tasks.filter(t => t.tickId && !t.completed).map(t => t.tickId));
+    for (const g of ttCache.groups) {
+      const og = document.createElement('optgroup');
+      og.label = g.name;
+      for (const t of g.tasks) {
+        const o = new Option(listed.has(t.id) ? t.title + ' (on your list)' : t.title, t.id);
+        o.dataset.title = t.title;
+        og.append(o);
+      }
+      tt.select.append(og);
+    }
+  }
+  async function ttFill(force) {
+    if (!force && ttCache && Date.now() - ttCache.at < 60000) {
+      ttRenderOptions();
+      ttSay(ttCache.groups.length ? '' : 'Nothing in TickTick is due today.');
+      return;
+    }
+    const key = ttToken;
+    tt.select.disabled = tt.refresh.disabled = true;
+    ttSay('Loading from TickTick…');
+    try {
+      const c = await ttLoad();
+      if (key !== ttToken) return;   // disconnected while it was loading
+      ttRenderOptions();
+      ttSay(c.groups.length ? '' : 'Nothing in TickTick is due today.');
+    } catch (e) {
+      if (key !== ttToken) return;
+      ttSay(e.code === 'auth'
+        ? "TickTick didn't accept your key. Tap Disconnect, then paste a new one."
+        : "Couldn't reach TickTick. Check your connection and try again.", true);
+    } finally {
+      tt.select.disabled = tt.refresh.disabled = false;
+    }
+  }
+  function ttShow() {
+    tt.input.value = '';
+    tt.setup.hidden = !!ttToken;
+    tt.pick.hidden = tt.foot.hidden = !ttToken;
+    ttSay('');
+    $('#btnTick').classList.toggle('on', !!ttToken);     // green dot on the menu button when connected
+  }
+  function pickTick() {
+    const o = tt.select.selectedOptions[0];
+    if (!o || !o.value) return;
+    let t = S.tasks.find(x => x.tickId === o.value);
+    if (!t) {
+      t = { id: uid(), title: o.dataset.title.slice(0, 120), est: 1, done: 0, completed: false, tickId: o.value };
+      S.tasks.push(t);
+    }
+    tt.select.value = '';
+    putOnList(t, tt.dlg);
+  }
+
+  // Choosing a task adds it. Arrowing through the closed dropdown with a keyboard doesn't, until Enter.
+  let ttBrowsing = false;
+  tt.select.addEventListener('pointerdown', () => { ttBrowsing = false; });
+  tt.select.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      ttBrowsing = false;
+      if (tt.select.value) { e.preventDefault(); pickTick(); }
+      return;
+    }
+    ttBrowsing = !e.altKey && (e.key.length > 1 ? /^(Arrow|Home|End|Page)/.test(e.key) : e.key !== ' ');
+  });
+  tt.select.addEventListener('change', () => { if (!ttBrowsing) pickTick(); });
+  tt.refresh.addEventListener('click', () => ttFill(true));
+
+  $('#btnTick').addEventListener('click', () => {
+    ttShow();
+    tt.dlg.showModal();
+    if (ttToken) { ttRenderOptions(); ttFill(false); }
+  });
+  ttShow();
+
+  async function ttConnect() {
+    const v = tt.input.value.trim();
+    if (!v) { tt.input.focus(); return; }
+    const prev = ttToken;
+    ttToken = v; ttCache = null;
+    ttSay('Checking…');
+    tt.save.disabled = true;
+    try {
+      const c = await ttLoad();
+      store.set(TT_KEY, v);
+      ttShow();
+      ttRenderOptions();
+      const n = c.groups.reduce((a, g) => a + g.tasks.length, 0);
+      ttSay(n ? `Connected. ${n} task${n === 1 ? ' is' : 's are'} due today.` : 'Connected. Nothing in TickTick is due today.');
+    } catch (e) {
+      ttToken = prev;
+      ttSay(e.code === 'auth' ? "TickTick didn't accept that key." : "Couldn't reach TickTick. Check your connection.", true);
+    } finally {
+      tt.save.disabled = false;
+    }
+  }
+  tt.save.addEventListener('click', ttConnect);
+  tt.input.addEventListener('keydown', e => { if (e.key === 'Enter') ttConnect(); });
+  tt.remove.addEventListener('click', () => {
+    ttToken = ''; ttCache = null; store.set(TT_KEY, '');
+    ttShow(); ttRenderOptions();
+  });
+
+  /* ---------- books (optional) ---------- */
+  // Search and covers come from Open Library, which needs no account or key.
+  const CLOTH = ['#8E2A1E', '#2F5D50', '#2C4A6E', '#7A5A2E', '#5B3A5E', '#4E5B31'];
+
+  function makeCover(book, title, size) {
+    const box = document.createElement('span');
+    box.className = 'cover ' + size;
+    box.setAttribute('aria-hidden', 'true');
+    let h = 0;
+    for (const ch of title) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    box.style.backgroundColor = CLOTH[h % CLOTH.length];
+    const label = document.createElement('span');
+    label.textContent = size === 'big' ? title : ([...title.trim()][0] || '').toUpperCase();
+    box.append(label);
+    if (Number.isInteger(book.cover) && book.cover > 0) {
+      const img = new Image();
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', () => img.remove());   // offline or no such cover: the cloth one stays
+      img.src = `https://covers.openlibrary.org/b/id/${book.cover}-M.jpg?default=false`;
+      box.append(img);
+    }
+    return box;
+  }
+
+  let nowCoverKey = '';
+  function renderNowCover(task) {
+    const book = task && task.book, key = book ? book.cover + '|' + task.title : '';
+    if (key !== nowCoverKey) {   // only rebuild when the book changes, so the cover doesn't flicker
+      nowCoverKey = key;
+      el.nowCover.replaceChildren(...(book ? [makeCover(book, task.title, 'big')] : []));
+    }
+    el.nowCover.hidden = !book;
+  }
+  window.addEventListener('online', () => { nowCoverKey = ''; render(); });
+
+  const bk = {
+    dlg: $('#dlgBooks'), form: $('#bookForm'), q: $('#bookQuery'),
+    note: $('#bookNote'), list: $('#bookResults'), manual: $('#bookManual'),
+  };
+  let bookReq = null;   // the search in flight, if any
+  let bookFound = [];
+
+  function say(text, isError = false) {
+    bk.note.classList.toggle('err', isError);
+    bk.note.textContent = text;
+  }
+  function renderBookResults() {
+    const reading = new Set(S.tasks.filter(t => t.book && t.book.key && !t.completed).map(t => t.book.key));
+    bk.list.replaceChildren(...bookFound.map(b => {
+      const li = document.createElement('li'), btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'result';
+      const text = document.createElement('span'); text.className = 'result-text';
+      const title = document.createElement('span'); title.className = 'result-title'; title.textContent = b.title;
+      const sub = document.createElement('span'); sub.className = 'result-sub';
+      sub.textContent = [b.author, b.year, reading.has(b.key) ? 'On your list' : ''].filter(Boolean).join(' · ');
+      text.append(title, sub);
+      btn.append(makeCover(b, b.title, 'thumb'), text);
+      btn.addEventListener('click', () => pickBook(b));
+      li.append(btn);
+      return li;
+    }));
+  }
+  function pickBook(b) {
+    let t = S.tasks.find(x => x.book && (b.key ? x.book.key === b.key : !x.book.key && x.title === b.title));
+    if (!t) {
+      t = { id: uid(), title: b.title, est: 0, done: 0, completed: false,
+            book: { key: b.key || null, author: b.author || '', cover: b.cover || null } };
+      S.tasks.push(t);
+    }
+    putOnList(t, bk.dlg);
+  }
+  async function searchBooks() {
+    const q = bk.q.value.trim();
+    if (!q) { bk.q.focus(); return; }
+    if (bookReq) bookReq.abort();
+    const req = bookReq = new AbortController();
+    const timer = setTimeout(() => req.abort(), 15000);
+    bookFound = []; renderBookResults();
+    bk.manual.hidden = true;
+    say('Looking on the shelves…');
+    try {
+      const url = 'https://openlibrary.org/search.json?' + new URLSearchParams({ q, limit: '12', fields: 'key,title,author_name,cover_i,first_publish_year' });
+      const res = await fetch(url, { signal: req.signal, referrerPolicy: 'no-referrer' });
+      if (!res.ok) throw new Error('http ' + res.status);
+      const data = await res.json();
+      if (bookReq !== req) return;   // a newer search took over
+      bookFound = (Array.isArray(data.docs) ? data.docs : []).filter(d => d && d.key && d.title).map(d => ({
+        key: String(d.key),
+        title: String(d.title).slice(0, 120),
+        author: Array.isArray(d.author_name) ? d.author_name.slice(0, 2).join(', ') : '',
+        year: Number.isInteger(d.first_publish_year) ? d.first_publish_year : null,
+        cover: Number.isInteger(d.cover_i) && d.cover_i > 0 ? d.cover_i : null,
+      }));
+      say(bookFound.length ? '' : 'No books found. Try fewer words, or add it yourself.');
+    } catch {
+      if (bookReq !== req) return;
+      say("Couldn't reach Open Library. Check your connection and try again.", true);
+    } finally {
+      clearTimeout(timer);
+    }
+    bookReq = null;
+    renderBookResults();
+    bk.manual.dataset.title = q;
+    bk.manual.textContent = `Add “${q}” without a cover`;
+    bk.manual.hidden = false;
+  }
+
+  $('#btnBooks').addEventListener('click', () => { renderBookResults(); bk.dlg.showModal(); bk.q.focus(); bk.q.select(); });
+  bk.form.addEventListener('submit', e => { e.preventDefault(); searchBooks(); });
+  bk.manual.addEventListener('click', () => pickBook({ title: bk.manual.dataset.title }));
+  bk.dlg.addEventListener('close', () => {
+    if (!bookReq) return;
+    bookReq.abort(); bookReq = null; say('');
+  });
+
+  /* ---------- go ---------- */
+  // Tick from a Worker too: browsers throttle timers in background tabs, workers much less so.
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),250)'], { type: 'text/javascript' })));
+    w.onmessage = tick;
+    w.onerror = e => { e.preventDefault(); w.terminate(); };   // blocked here? the 1s interval below still ticks
+  } catch { /* fall back to the interval below */ }
+  setInterval(tick, 1000);
+  document.addEventListener('visibilitychange', () => { tick(); syncWake(); });
+  window.addEventListener('pageshow', tick);
+
+  render();
+  tick();              // a timer that finished while the page was closed completes on open
+  syncWake();
+
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', () => { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch { /* ignore */ } });
+  }
+})();
+</script>
+</body>
+</html>
