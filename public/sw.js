@@ -1,14 +1,14 @@
 /* Service worker: makes the app work offline and installable.
    Strategy: network first (so updates show up right away), cache as fallback. */
-const CACHE = 'focus-timer-v2';
+const CACHE = 'focus-timer-v3';
 const ASSETS = [
   './',
   'index.html',
   'manifest.webmanifest',
-  'icon.svg',
-  'icons/icon-192.png',
-  'icons/icon-512.png',
-  'icons/apple-touch-icon.png',
+  'icon.svg?v=2',
+  'icons/icon-192.png?v=2',
+  'icons/icon-512.png?v=2',
+  'icons/apple-touch-icon.png?v=2',
 ];
 
 self.addEventListener('install', e => {
