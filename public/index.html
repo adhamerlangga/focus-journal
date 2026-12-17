@@ -1073,7 +1073,7 @@
   const TT_KEY = 'focus-timer:ticktick-token';
   const TT_API = 'https://api.ticktick.com/open/v1';
   let ttToken = (store.get(TT_KEY) || '').trim();
-  let ttCache = null;   // { at, groups: [{ id, name, tasks: [{ id, title }] }] }
+  let ttCache = null;   // { at, groups: [{ name, tasks: [{ id, title }] }] }, one group per priority
   const tt = {
     dlg: $('#dlgTick'), setup: $('#ttSetup'), pick: $('#ttPick'), foot: $('#ttFoot'),
     select: $('#fTick'), refresh: $('#ttRefresh'), note: $('#ttNote'),
@@ -1107,20 +1107,26 @@
     if (due && start) return start <= today && today <= due;
     return (due || start) === today;
   }
+  // TickTick priorities are 0 (none), 1 (low), 3 (medium) and 5 (high); the groups run from high to none.
+  const TT_LEVELS = ['High', 'Medium', 'Low', 'No priority'];
+  const ttLevel = p => (p >= 5 ? 0 : p >= 3 ? 1 : p >= 1 ? 2 : 3);
+
   async function ttLoad() {
     const projects = await ttGet('/project');
     const lists = [{ id: 'inbox', name: 'Inbox' }, ...projects.filter(p => !p.closed && p.kind !== 'NOTE')];
-    const groups = await Promise.all(lists.map(async p => {
+    const found = await Promise.all(lists.map(async p => {
       try {
         const d = await ttGet('/project/' + encodeURIComponent(p.id) + '/data');
-        const tasks = (d.tasks || []).filter(t => t.title && t.status !== 2 && ttIsToday(t)).map(t => ({ id: t.id, title: t.title }));
-        return { id: p.id, name: p.name, tasks };
+        return (d.tasks || []).filter(t => t.title && t.status !== 2 && ttIsToday(t))
+          .map(t => ({ id: t.id, title: t.title, level: ttLevel(Number(t.priority) || 0) }));
       } catch (e) {
         if (e.code === 'auth') throw e;
-        return null;   // e.g. the Inbox may not be available through this API: skip it quietly
+        return [];   // e.g. the Inbox may not be available through this API: skip it quietly
       }
     }));
-    ttCache = { at: Date.now(), groups: groups.filter(g => g && g.tasks.length) };
+    const all = found.flat();
+    const groups = TT_LEVELS.map((name, i) => ({ name, tasks: all.filter(t => t.level === i) })).filter(g => g.tasks.length);
+    ttCache = { at: Date.now(), groups };
     return ttCache;
   }
   function ttSay(text, isError = false) {

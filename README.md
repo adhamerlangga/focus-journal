@@ -52,6 +52,7 @@ Things to know:
 
 - **Only today's tasks show up.** That means tasks due today, including ones in the Inbox. Overdue
   tasks, tasks with no date and finished tasks are left out.
+- **Tasks are grouped by priority**, with High first, then Medium, Low and No priority.
 - **Tasks you've already added** show as "(on your list)". Picking one again won't add it twice.
 - **Not seeing a new task?** Tap the refresh button next to the list.
 - **The timer only reads your tasks.** It never changes anything in TickTick.
